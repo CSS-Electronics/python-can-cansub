@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 2026.09.28 (API 05.00)
+
+### Added
+- `socketcan_vcan` python-can interface (Linux) for virtual interfaces (`vcan`) that preserves hardware timestamps.
+
 ## 2026.09.25 (API 05.00)
 
 ### Changed

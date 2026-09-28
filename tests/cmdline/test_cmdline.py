@@ -144,3 +144,137 @@ class TestCmdline:
         # Only the frames recorded on the filtered channel are replayed (on channel 2)
         expected_ids = [msg.arbitration_id for msg in messages if msg.channel == channel_filter]
         assert rx_ids == expected_ids
+
+    def test_can_bridge_vcan(self, bus_config):
+        """
+        Test can_bridge with the socketcan_vcan interface.
+
+        Channel 1 is bridged to vcan1. Channel 1 is configured to enable TX ACKs (receive_own_messages=True).
+
+        A user on vcan1 sees the following:
+        - Messages received on channel 1 (with CANsub timestamps)
+        - Messages transmitted on channel 1 (with CANsub timestamps). Only when the bridge enables
+          receive_own_messages on the CANsub, as this test does
+        - Message transmission requests (with host timestamps). Only when the user socketcan bus enables
+          receive_own_messages, as this test does
+
+        NOTE: The direction flag for vcan is not valid.
+
+        - The Python-can socketcan bus is used to connect to vcan1.
+        - The Python-can socketcan_vcan bus is used for the bridge.
+        """
+
+        # Check that the vcan interface is available
+        vcan_channel = "vcan1"
+        assert Path(f"/sys/class/net/{vcan_channel}").is_dir(), \
+            f"{vcan_channel} not found, create it with: " \
+            f"sudo ip link add dev {vcan_channel} type vcan && sudo ip link set {vcan_channel} up"
+
+        bridge_process = subprocess.Popen(
+            [tool_command("can_bridge"),
+             # Bus1 (python-can-cansub)
+             "--bus1-interface", bus_config["interface"],
+             "--bus1-channel", f"{bus_config['address']}@1",
+             "--bus1-bitrate", str(bus_config["bitrate"]),
+             "--bus1-data-bitrate", str(bus_config["data_bitrate"]),
+             "--bus1-bus-kwargs", "receive_own_messages=True",  # Enable python-can-cansub TX ACKs
+             # Bus2 (socketcan_vcan)
+             "--bus2-interface", "socketcan_vcan",
+             "--bus2-channel", vcan_channel],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        # Allow the can_bridge tool to start up
+        sleep(2.0)
+
+        try:
+            # Open vcan1 (mapping to bus_1) and bus_2 (directly through python-can-cansub)
+            with (can.Bus(interface="socketcan", channel=vcan_channel, receive_own_messages=True) as vcan_1,
+                  can.Bus(channel=2, receive_own_messages=True, **bus_config) as bus_2):
+
+                msg = can.Message(arbitration_id=0x1, is_extended_id=False, data=[1])
+
+                # vcan tx (dummy scope)
+                if True:
+
+                    # Transmit from vcan1 (bus_1) to bus_2
+                    vcan_1.send(msg)
+
+                    # On vcan1, expect first the tx request (from the host) and the tx ack (from the cansub)
+                    vcan_1_tx_req = vcan_1.recv(timeout=2.0)
+                    vcan_1_tx_ack = vcan_1.recv(timeout=2.0)
+
+                    # On bus_2, expect to receive the frame from vcan1 (from the cansub)
+                    bus_2_rx = bus_2.recv(timeout=2.0)
+
+                    # Expect nothing else
+                    assert vcan_1.recv(timeout=2.0) is None
+                    assert bus_2.recv(timeout=2.0) is None
+
+                    # Expect tx request on vcan_1 (host timestamp). NOTE: The direction flag is not valid
+                    assert vcan_1_tx_req is not None
+                    assert vcan_1_tx_req.equals(msg, timestamp_delta=None, check_channel=False, check_direction=False)
+                    assert vcan_1_tx_req.channel == "vcan1"
+
+                    # Expect tx ack on vcan_1 (device timestamp). NOTE: The direction flag is not valid
+                    assert vcan_1_tx_ack is not None
+                    assert vcan_1_tx_ack.equals(msg, timestamp_delta=None, check_channel=False, check_direction=False)
+                    assert vcan_1_tx_ack.channel == "vcan1"
+
+                    # Expect rx on bus_2 (device timestamp)
+                    assert bus_2_rx is not None
+                    assert bus_2_rx.equals(msg, timestamp_delta=None, check_channel=False, check_direction=False)
+                    assert bus_2_rx.channel == 2
+                    assert bus_2_rx.is_rx is True
+
+                    # Expect the timestamps of tx ack and rx to be the same (within 1.5 us).
+                    # This is the decisive test that the timestamps are provided by the CANsub device.
+                    assert abs(vcan_1_tx_ack.timestamp - bus_2_rx.timestamp) < 1.5e-6
+
+                    # Sanity check that the vcan_1_tx_req timestamp is different from the device timestamps
+                    # (by at least some network delay)
+                    assert abs(vcan_1_tx_req.timestamp - vcan_1_tx_ack.timestamp) > 0.1e-3
+                    assert abs(vcan_1_tx_req.timestamp - bus_2_rx.timestamp) > 0.1e-3
+
+                    del vcan_1_tx_req, vcan_1_tx_ack, bus_2_rx
+
+                # vcan rx (dummy scope)
+                if True:
+
+                    msg.arbitration_id = 2
+
+                    # Transmit from bus_2 to vcan1 (bus_1)
+                    bus_2.send(msg)
+
+                    # On bus_2, expect the tx ack (from the cansub)
+                    bus_2_tx_ack = bus_2.recv(timeout=2.0)
+
+                    # On vcan1, expect rx (from the cansub)
+                    vcan_1_rx = vcan_1.recv(timeout=2.0)
+
+                    # Expect nothing else
+                    assert vcan_1.recv(timeout=2.0) is None
+                    assert bus_2.recv(timeout=2.0) is None
+
+                    # Expect tx ack on bus_2 (device timestamp). NOTE: The direction flag is not valid
+                    assert bus_2_tx_ack is not None
+                    assert bus_2_tx_ack.equals(msg, timestamp_delta=None, check_channel=False, check_direction=False)
+                    assert bus_2_tx_ack.channel == 2
+                    assert bus_2_tx_ack.is_rx is False
+
+                    # Expect rx on vcan_1 (device timestamp). NOTE: The direction flag is not valid
+                    assert vcan_1_rx is not None
+                    assert vcan_1_rx.equals(msg, timestamp_delta=None, check_channel=False, check_direction=False)
+                    assert vcan_1_rx.channel == "vcan1"
+
+                    # Expect the timestamps of tx ack and rx to be the same (within 1.5 us).
+                    assert abs(bus_2_tx_ack.timestamp - vcan_1_rx.timestamp) < 1.5e-6
+
+                    del bus_2_tx_ack, vcan_1_rx
+
+        finally:
+            # Ctrl-C: the tool closes the buses
+            bridge_process.send_signal(signal.SIGINT)
+            try:
+                bridge_process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                bridge_process.kill()

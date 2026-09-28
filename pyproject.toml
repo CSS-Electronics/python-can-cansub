@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "python-can-cansub"
-version = "2026.09.25"
+version = "2026.09.28"
 authors = [
     { name="CSS Electronics" },
     { email="contact@csselectronics.com" },
@@ -32,6 +32,7 @@ test = [
 
 [project.entry-points."can.interface"]
 cansub = "python_can_cansub.cansub:CanSub"
+socketcan_vcan = "python_can_cansub.socketcan_vcan:SocketcanVcanBus"
 
 [project.entry-points."can.io.message_writer"]
 csv = "python_can_cansub.cansub_csv:CanSubCSVWriter"

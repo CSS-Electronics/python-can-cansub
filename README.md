@@ -369,26 +369,74 @@ On Windows, `can_viewer` requires `windows-curses` (`pip install windows-curses`
 
 ### can_bridge
 
-> **Warning:** When bridging a CANsub, never enable `receive_own_messages`, as this forwards the transmission acknowledgements.
-
 Forward all frames received on one bus to another, in both directions. A CANsub channel can be bridged to any python-can compatible interface.
 
-For example, on Linux, bridge channel 1 to a SocketCAN virtual interface `vcan1`, making it available to SocketCAN tools such as `candump`:
+#### Physical CAN buses
+
+Bridge two physical CAN buses. Frames received on either bus are transmitted on the other, with the bitrate of each bus configured independently.
+
+Any python-can compatible device connected via USB (including a CANsub device), and a CANsub connected via Ethernet:
+
+```
+    CAN bus A                                     CAN bus B
+===+=========+===                             ===+=========+===
+   |         |                                   |         |
+[node]   [device]                             [CANsub]   [node]
+             |                                   |
+             +---- usb -----+     +-- ethernet --+
+                            |     |
+                          [can_bridge]
+```
+
+```bash
+can_bridge --bus1-interface INTERFACE --bus1-channel CHANNEL --bus1-bitrate 250000 \
+           --bus2-interface cansub --bus2-channel 55667788-eth.local@1 --bus2-bitrate 500000
+```
+
+Two CANsub devices connected via Ethernet:
+
+```
+    CAN bus A                                     CAN bus B
+===+=========+===                             ===+=========+===
+   |         |                                   |         |
+[node]   [CANsub]                             [CANsub]   [node]
+             |                                   |
+             +-- ethernet --+     +-- ethernet --+
+                            |     |
+                          [can_bridge]
+```
+
+```bash
+can_bridge --bus1-interface cansub --bus1-channel 11223344-eth.local@1 --bus1-bitrate 250000 \
+           --bus2-interface cansub --bus2-channel 55667788-eth.local@1 --bus2-bitrate 500000
+```
+
+> **Warning:** To avoid loops, do not connect both ends of the bridge to the same bus, and do not enable `receive_own_messages` when both ends are CANsub devices.
+
+#### SocketCAN virtual interface
+
+Bridge CANsub channel 1 to a SocketCAN virtual interface `vcan1` (Linux), making it available to SocketCAN tools such as `candump`. The virtual side uses the `socketcan_vcan` interface (registered by this package) to keep the device timestamps of the messages. With `receive_own_messages=True`, transmission acknowledgements also appear on `vcan1`.
 
 ```bash
 sudo ip link add dev vcan1 type vcan && sudo ip link set vcan1 up
 
-can_bridge --bus1-interface cansub --bus1-channel aabbccdd-usb.local@1 --bus1-bitrate 250000 \
-           --bus2-interface socketcan --bus2-channel vcan1
+can_bridge --bus1-interface cansub --bus1-channel aabbccdd-usb.local@1 \
+           --bus1-bitrate 250000 --bus1-data-bitrate 1000000 \
+           --bus1-bus-kwargs receive_own_messages=True \
+           --bus2-interface socketcan_vcan --bus2-channel vcan1
 ```
 
 In a separate terminal, show the frames on `vcan1`:
 
 ```bash
-candump vcan1
+candump vcan1 -tA
 ```
 
-> **Note:** `vcan` does not support the device provided timestamps. The timestamps of frames on `vcan1` are the host time of reception.
+> **Note:** The direction flag becomes invalid when bridging to a SocketCAN interface.
+
+> **Note:** With `receive_own_messages=True`, transmission acknowledgements appear on the vcan interface with device timestamps. Be aware that other tools on the vcan interface receive both the transmission request (host time) and the transmission acknowledgement (device time).
+
+> **Note:** `socketcan_vcan` passes the timestamps to the kernel with `SO_TXTIME`/`SCM_TXTIME`, which is not a documented use. Kernels older than Linux 5.19 ignore the timestamps.
 
 ### can_logconvert
 
