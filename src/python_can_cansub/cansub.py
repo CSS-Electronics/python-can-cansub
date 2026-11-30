@@ -905,6 +905,9 @@ class CanSub(can.BusABC):
             raise can.exceptions.CanOperationError(
                 f"Bus is not operational ({self._io_error or 'shut down or connection lost'})")
 
+        if self.listen_only:
+            raise can.exceptions.CanOperationError("Cannot send in listen-only mode")
+
         if timeout is not None and timeout < 0:
             raise can.exceptions.CanOperationError("Invalid timeout value")
 

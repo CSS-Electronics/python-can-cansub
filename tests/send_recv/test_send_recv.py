@@ -126,3 +126,9 @@ class TestSendRecv:
         rx_ids = [msg.arbitration_id for msg in rx_msgs]
         assert rx_ids == list(range(test_message_count)), \
             f"sent {test_message_count} messages, received {len(rx_ids)}"
+
+    def test_send_listen_only(self, bus_config):
+        """Check that sending on a listen-only bus fails (the device would drop the message)."""
+        with can.Bus(channel=1, listen_only=True, **bus_config) as bus:
+            with pytest.raises(can.CanOperationError):
+                bus.send(can.Message(arbitration_id=0x123, is_extended_id=False))
