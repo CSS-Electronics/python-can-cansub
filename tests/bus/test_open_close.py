@@ -26,6 +26,11 @@ class TestOpenClose:
         assert open_time < 0.5, f"open took {open_time:.3f} s"
         assert close_time < 0.1, f"close took {close_time:.3f} s"
 
+    def test_open_listen_only(self, bus_config):
+        """Open a bus in listen-only mode, and check that it reports the mode."""
+        with can.Bus(channel=1, listen_only=True, **bus_config) as bus:
+            assert bus.listen_only is True
+
     def test_open_no_data_bitrate(self, bus_config):
         """Open a bus with no data bitrate, and check that it operates as (ISO) CAN 2.0."""
         classic_config = {key: value for key, value in bus_config.items() if key != "data_bitrate"}
