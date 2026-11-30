@@ -326,7 +326,7 @@ class CanSub(can.BusABC):
             # listen-only
             if not isinstance(listen_only, bool):
                 raise can.exceptions.CanInitializationError("Invalid listen_only type")
-            self.listen_only = listen_only
+            self._listen_only = listen_only
             del listen_only
 
             # auto-reset
@@ -428,7 +428,7 @@ class CanSub(can.BusABC):
 
             # Set channel configuration
             phy_config = {
-                "listen_only": self.listen_only,
+                "listen_only": self._listen_only,
                 "auto_reset": self.auto_reset,
                 "error_frames": self.error_frames,
                 "tx_ack_frames": self.receive_own_messages,
@@ -980,6 +980,13 @@ class CanSub(can.BusABC):
             msg = None
 
         return msg, True
+
+    @property
+    def listen_only(self) -> bool:
+        """
+        Whether the bus was opened in listen-only mode (read-only; set via the constructor)
+        """
+        return self._listen_only
 
     @property
     def state(self) -> can.BusState:
